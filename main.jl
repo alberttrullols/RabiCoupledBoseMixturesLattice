@@ -3,36 +3,38 @@ Pkg.activate(@__DIR__)
 
 include(joinpath(@__DIR__, "generate_folders.jl"))
 
-const MODEL = MODEL_RABI                # or MODEL_XXZ / MODEL_TFIM
-const SOLVER = SOLVER_ED
-const PARAMETRIZATION = PARAM_LATTICE    # or PARAM_MICROSCOPIC
-const COUPLING_SOURCE = COUPLING_RBH     # only used when MODEL != MODEL_RABI; or COUPLING_NATIVE
-const PREFIX = "test"
+const MODEL = MODEL_TFIM
+const SOLVER = SOLVER_DMRG
+const PARAMETRIZATION = PARAM_LATTICE
+const COUPLING_SOURCE = COUPLING_NATIVE
+const PREFIX = "tfim_dmrg_v3"
+const PARALLEL_RUNS = true
+const PARALLEL_JOBS = 8  # 0 uses all logical CPUs; positive value sets a limit
 
 const OBSERVABLES = Dict{Symbol, Bool}(
     OBS_ENERGY                   => true,
     OBS_ENERGY_PER_PARTICLE      => true,
     OBS_P                        => true,
-    OBS_P2                       => true,
-    OBS_P4                       => true,
+    OBS_P2                       => false,
+    OBS_P4                       => false,
     OBS_PX                       => true,
-    OBS_POLARIZATION_CORRELATIONS => true,
-    OBS_SPIN_SPIN_CORRELATIONS   => true,
-    OBS_SK                       => true,
-    OBS_SK_SPECTRUM              => true,
+    OBS_POLARIZATION_CORRELATIONS => false,
+    OBS_SPIN_SPIN_CORRELATIONS   => false,
+    OBS_SK                       => false,
+    OBS_SK_SPECTRUM              => false,
 )
  
-size_pairs = [(2, 2)]
+size_pairs = Tuple{Int,Int}[]
 
-t_values = [0.05 * 2.0353774728894862] # to keep in mind here that Omega = 2t (for L.Barbiero et al., Zhan et al.)
+t_values = Float64[]
 h_values = [0.0]
 
-N1_values = Int[]  
-const DMC_SHIFT = false  # shift energies to the continuum "DMC zero" via mathieu_band_edges
+N1_values = Int[]
+const DMC_SHIFT = false
 
-# DMRG/iDMRG solver settings
-nsweeps = 10
-maxdims = [10, 20, 50, 100, 200]
+# DMRG settings
+nsweeps = 15
+maxdims = [20, 40, 80, 160, 300, 500]
 cutoff = 1e-10
 unitcell_size = 2
 max_occupancy = 2
@@ -40,27 +42,21 @@ nsteps_per_stage = 3
 
 parent_folder = PREFIX
 
-# BH Lattice parameters (U = U_a = U_b assumed). 
-J_values    = [0.0946616187197446]
-U_values    = [2.0353774728894862]
-U_ab_values = [2 * 2.0353774728894862]
-
-# Microscopic contact interactions (g = g_up = g_down assumed). 
-g_values   = Float64[]
-g12_values = Float64[]
-
-# Lattice depth in recoil units (V0 / E_r). 
-V0_values = [10.0]
-kL = Float64(π)  
-
-# Spin-native ring sizes. 
-L_values = Int[]
-
-# Native spin couplings 
+# Native spin couplings: Jz = -1, hz = 0, and hx from 0 to 1.25.
+L_values = [10,20,30,40,50]
 Jxy_values = Float64[]
-Jz_values  = Float64[]
-hx_values  = Float64[]
-hz_values  = Float64[]
+Jz_values = [-1.0]
+hx_values = collect(range(0.0005, 1.0; length=50))
+hz_values = [0.0]
+
+# These parameter arrays are unused with coupling_source=COUPLING_NATIVE.
+J_values = Float64[]
+U_values = Float64[]
+U_ab_values = Float64[]
+g_values = Float64[]
+g12_values = Float64[]
+V0_values = Float64[]
+kL = Float64(π)
 
 total = generate_folders(;
     model=MODEL, solver=SOLVER, parametrization=PARAMETRIZATION, coupling_source=COUPLING_SOURCE,
@@ -70,6 +66,7 @@ total = generate_folders(;
     t_values, h_values, V0_values, kL, N1_values, dmc_shift=DMC_SHIFT,
     prefix=PREFIX, parent_folder, nsweeps, maxdims, cutoff,
     unitcell_size, max_occupancy, nsteps_per_stage,
+    parallel=PARALLEL_RUNS, parallel_jobs=PARALLEL_JOBS,
     observables=OBSERVABLES,
 )
 
