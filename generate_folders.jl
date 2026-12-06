@@ -39,12 +39,16 @@ function generate_folders(;
     unitcell_size::Int=2,
     max_occupancy::Int=2,
     nsteps_per_stage::Int=3,
+    parallel::Bool=false,
+    parallel_jobs::Int=0,
     observables::Dict{Symbol,Bool}=Dict(
         observable => observable == OBS_ENERGY for observable in AVAILABLE_OBSERVABLES
     ),
 )
     model in MODELS || throw(ArgumentError("model must be one of $(join(MODELS, ", "))"))
     solver in SOLVERS || throw(ArgumentError("solver must be one of $(join(SOLVERS, ", "))"))
+    parallel_jobs >= 0 || throw(ArgumentError("parallel_jobs must be nonnegative (0 uses nproc)"))
+
     Set(keys(observables)) == Set(AVAILABLE_OBSERVABLES) ||
         throw(ArgumentError("observables must define every key in AVAILABLE_OBSERVABLES exactly once"))
     selected_observables = filter(observable -> observables[observable], AVAILABLE_OBSERVABLES)
@@ -142,7 +146,7 @@ function generate_folders(;
             )
             count += 1
         end
-        isempty(parent_folder) || _write_run_all_script(parent_folder)
+        isempty(parent_folder) || _write_run_all_script(parent_folder, parallel, parallel_jobs)
         return count
     end
 
@@ -181,7 +185,7 @@ function generate_folders(;
         end
     end
 
-    isempty(parent_folder) || _write_run_all_script(parent_folder)
+    isempty(parent_folder) || _write_run_all_script(parent_folder, parallel, parallel_jobs)
     return count
 end
 
@@ -266,7 +270,7 @@ function _write_run_script(folder::String)
     return nothing
 end
 
-function _write_run_all_script(parent_folder::String)
+function _write_run_all_script(parent_folder::String, parallel::Bool=false, parallel_jobs::Int=0)
     mkpath(parent_folder)
     run_script = joinpath(parent_folder, "run_all.sh")
     open(run_script, "w") do f
@@ -274,10 +278,38 @@ function _write_run_all_script(parent_folder::String)
         println(f, "set -euo pipefail")
         println(f, "cd \"\$(dirname \"\$0\")\"")
         println(f, "shopt -s nullglob")
-        println(f, "for run_script in */run.sh; do")
-        println(f, "    printf 'Running %s\\n' \"\${run_script%/run.sh}\"")
-        println(f, "    bash \"\$run_script\"")
-        println(f, "done")
+        if parallel
+            println(f, "job_count=\"\${PARALLEL_JOBS:-$(parallel_jobs > 0 ? parallel_jobs : raw"\$(nproc)")}\"")
+            println(f, "if [[ \"\$job_count\" != *[!0-9]* ]] && (( job_count > 0 )); then")
+            println(f, "    printf 'Running */run.sh with up to %s parallel jobs\\n' \"\$job_count\"")
+            println(f, "    run_scripts=(*/run.sh)")
+            println(f, "    pids=()")
+            println(f, "    status=0")
+            println(f, "    active=0")
+            println(f, "    for run_script in \"\${run_scripts[@]}\"; do")
+            println(f, "        while (( active >= job_count )); do")
+            println(f, "            wait -n || status=\$?")
+            println(f, "            active=\$((active - 1))")
+            println(f, "        done")
+            println(f, "        printf 'Starting %s\\n' \"\${run_script%/run.sh}\"")
+            println(f, "        bash \"\$run_script\" &")
+            println(f, "        pids+=(\"\$!\")")
+            println(f, "        active=\$((active + 1))")
+            println(f, "    done")
+            println(f, "    for pid in \"\${pids[@]}\"; do")
+            println(f, "        wait \"\$pid\" || status=\$?")
+            println(f, "    done")
+            println(f, "    exit \"\$status\"")
+            println(f, "else")
+            println(f, "    printf 'Invalid PARALLEL_JOBS=%s; use a positive integer.\\n' \"\$job_count\" >&2")
+            println(f, "    exit 2")
+            println(f, "fi")
+        else
+            println(f, "for run_script in */run.sh; do")
+            println(f, "    printf 'Running %s\\n' \"\${run_script%/run.sh}\"")
+            println(f, "    bash \"\$run_script\"")
+            println(f, "done")
+        end
     end
     chmod(run_script, 0o755)
     return nothing
