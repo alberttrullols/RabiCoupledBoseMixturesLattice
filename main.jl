@@ -7,9 +7,9 @@ const MODEL = MODEL_TFIM
 const SOLVER = SOLVER_DMRG
 const PARAMETRIZATION = PARAM_LATTICE
 const COUPLING_SOURCE = COUPLING_NATIVE
-const PREFIX = "tfim_dmrg_v3"
+const PREFIX = "tfim_dmrg_v5"
 const PARALLEL_RUNS = true
-const PARALLEL_JOBS = 8  # 0 uses all logical CPUs; positive value sets a limit
+const PARALLEL_JOBS = 7  # 0 uses all logical CPUs; positive value sets a limit
 
 const OBSERVABLES = Dict{Symbol, Bool}(
     OBS_ENERGY                   => true,
@@ -33,8 +33,8 @@ N1_values = Int[]
 const DMC_SHIFT = false
 
 # DMRG settings
-nsweeps = 15
-maxdims = [20, 40, 80, 160, 300, 500]
+nsweeps = 25
+maxdims = [20, 40, 80, 160, 300, 500, 750, 1000]
 cutoff = 1e-10
 unitcell_size = 2
 max_occupancy = 2
@@ -43,10 +43,10 @@ nsteps_per_stage = 3
 parent_folder = PREFIX
 
 # Native spin couplings: Jz = -1, hz = 0, and hx from 0 to 1.25.
-L_values = [10,20,30,40,50]
+L_values = [150]
 Jxy_values = Float64[]
 Jz_values = [-1.0]
-hx_values = collect(range(0.0005, 1.0; length=50))
+hx_values = collect(range(0.0005, 1.0; length=75))
 hz_values = [0.0]
 
 # These parameter arrays are unused with coupling_source=COUPLING_NATIVE.
