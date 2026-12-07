@@ -44,9 +44,19 @@ function generate_folders(;
     observables::Dict{Symbol,Bool}=Dict(
         observable => observable == OBS_ENERGY for observable in AVAILABLE_OBSERVABLES
     ),
+    ensemble::String=ENSEMBLE_CANONICAL,
+    mu_values::Vector{Float64}=Float64[],
 )
     model in MODELS || throw(ArgumentError("model must be one of $(join(MODELS, ", "))"))
     solver in SOLVERS || throw(ArgumentError("solver must be one of $(join(SOLVERS, ", "))"))
+    ensemble in ENSEMBLES || throw(ArgumentError("ensemble must be one of $(join(ENSEMBLES, ", "))"))
+    if ensemble == ENSEMBLE_GRAND_CANONICAL
+        solver == SOLVER_IDMRG && throw(ArgumentError(
+            "Grand-canonical iDMRG is currently under development; use ensemble=$ENSEMBLE_GRAND_CANONICAL with solver=$SOLVER_ED or $SOLVER_DMRG"
+        ))
+        model == MODEL_RABI || throw(ArgumentError("Grand-canonical calculations are currently implemented only for model=$MODEL_RABI"))
+        !isempty(mu_values) || throw(ArgumentError("mu_values must be nonempty for ensemble=$ENSEMBLE_GRAND_CANONICAL"))
+    end
     parallel_jobs >= 0 || throw(ArgumentError("parallel_jobs must be nonnegative (0 uses nproc)"))
 
     Set(keys(observables)) == Set(AVAILABLE_OBSERVABLES) ||
@@ -159,17 +169,34 @@ function generate_folders(;
     for combo in lattice_combos, t in t_values, h in h_values
         N, L, J, U, U_ab = combo.N, combo.L, combo.J, combo.U, combo.U_ab
         if is_rabi
-            for N1 in N1_variants
-                V0_energy = combo.V0_recoil * combo.kL^2 / 2
-                _validate_combo(N, N1)
-                RabiParams(; N, L, J, U_a=U, U_b=U, U_ab, t, h, V0=V0_energy, kL=combo.kL)
-                _write_rabi_folder(;
-                    parent_folder, prefix, solver, N, L, J, U_a=U, U_b=U, U_ab, t, h,
-                    V0=V0_energy, V0_recoil=combo.V0_recoil, kL=combo.kL, N1, dmc_shift,
-                    nsweeps, maxdims, cutoff, unitcell_size, max_occupancy,
-                    nsteps_per_stage, extra_fields=combo.extra_fields, observable_param,
-                )
-                count += 1
+            if ensemble == ENSEMBLE_GRAND_CANONICAL
+                for mu in mu_values
+                    V0_energy = combo.V0_recoil * combo.kL^2 / 2
+                    max_particles = N
+                    RabiParams(; N=max_particles, L, J, U_a=U, U_b=U, U_ab, t, h, V0=V0_energy, kL=combo.kL)
+                    _write_rabi_folder(;
+                        parent_folder, prefix, solver, N=max_particles, L, J, U_a=U, U_b=U, U_ab, t, h,
+                        V0=V0_energy, V0_recoil=combo.V0_recoil, kL=combo.kL,
+                        N1=nothing, mu, ensemble, dmc_shift,
+                        nsweeps, maxdims, cutoff, unitcell_size, max_occupancy,
+                        nsteps_per_stage, extra_fields=combo.extra_fields, observable_param,
+                    )
+                    count += 1
+                end
+            else
+                for N1 in N1_variants
+                    V0_energy = combo.V0_recoil * combo.kL^2 / 2
+                    _validate_combo(N, N1)
+                    RabiParams(; N, L, J, U_a=U, U_b=U, U_ab, t, h, V0=V0_energy, kL=combo.kL)
+                    _write_rabi_folder(;
+                        parent_folder, prefix, solver, N, L, J, U_a=U, U_b=U, U_ab, t, h,
+                        V0=V0_energy, V0_recoil=combo.V0_recoil, kL=combo.kL, N1, mu=nothing,
+                        ensemble, dmc_shift,
+                        nsweeps, maxdims, cutoff, unitcell_size, max_occupancy,
+                        nsteps_per_stage, extra_fields=combo.extra_fields, observable_param,
+                    )
+                    count += 1
+                end
             end
         else
             include_xy = model == MODEL_XXZ
@@ -319,19 +346,21 @@ function _write_rabi_folder(;
     parent_folder::String, prefix::String, solver::String,
     N::Int, L::Int, J::Real, U_a::Real, U_b::Real, U_ab::Real,
     t::Real, h::Real, V0::Real, V0_recoil::Real, kL::Real,
-    N1::Union{Nothing,Int}, dmc_shift::Bool,
+    N1::Union{Nothing,Int}, mu::Union{Nothing,Float64}, ensemble::String,
+    dmc_shift::Bool,
     nsweeps::Int, maxdims::Vector{Int}, cutoff::Real,
     unitcell_size::Int, max_occupancy::Int, nsteps_per_stage::Int,
     observable_param::String,
     extra_fields::Vector{Pair{String,Float64}}=Pair{String,Float64}[],
 )
     n1_tag = N1 === nothing ? "" : @sprintf("_N1_%d", N1)
+    mu_tag = mu === nothing ? "" : @sprintf("_mu%.6f", mu)
     unitcell_tag = solver == SOLVER_IDMRG ?
         @sprintf("_uc%d_nmax%d", unitcell_size, max_occupancy) : ""
     folder_name = @sprintf(
         "%s_%s_%s_N%d_L%d_J%.6f_U%.6f_Uab%.6f_t%.6f_h%.6f_V0%.6f",
         prefix, MODEL_RABI, solver, N, L, J, U_a, U_ab, t, h, V0_recoil,
-    ) * n1_tag * unitcell_tag
+    ) * n1_tag * mu_tag * unitcell_tag
     folder = _create_folder(parent_folder, folder_name)
 
     open(joinpath(folder, "params.dat"), "w") do f
@@ -348,6 +377,9 @@ function _write_rabi_folder(;
         @printf(f, "V0                  %.12f\n", V0)
         @printf(f, "kL                  %.12f\n", kL)
         println(f, "dmc_shift           $dmc_shift")
+        println(f, "ensemble            $ensemble")
+        mu === nothing || @printf(f, "mu                  %.12f\n", mu)
+        ensemble == ENSEMBLE_GRAND_CANONICAL && println(f, "max_particles       $N")
         _write_observables_param(f, observable_param)
         N1 === nothing || println(f, "N1                  $N1")
         for (key, val) in extra_fields

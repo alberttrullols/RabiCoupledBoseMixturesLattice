@@ -20,20 +20,20 @@ function structure_factor_spectrum(D::AbstractMatrix)
     return ks, Sk
 end
 
-energy_per_particle(E::Real, N::Integer) = E / N
+energy_per_particle(E::Real, N::Real) = E / N
 
-function polarization_moment(psi::AbstractVector{<:Number}, basis, N::Int, L::Int, order::Int)
+function polarization_moment(psi::AbstractVector{<:Number}, basis, N::Real, L::Int, order::Int)
     return sum(
         abs2(psi[i]) * ((2 * sum(basis[i][1:L]) - N) / N)^order
         for i in eachindex(basis)
     )
 end
 
-polarization(psi::AbstractVector{<:Number}, basis, N::Int, L::Int) =
+polarization(psi::AbstractVector{<:Number}, basis, N::Real, L::Int) =
     polarization_moment(psi, basis, N, L, 1)
-square_polarization(psi::AbstractVector{<:Number}, basis, N::Int, L::Int) =
+square_polarization(psi::AbstractVector{<:Number}, basis, N::Real, L::Int) =
     polarization_moment(psi, basis, N, L, 2)
-quartic_polarization(psi::AbstractVector{<:Number}, basis, N::Int, L::Int) =
+quartic_polarization(psi::AbstractVector{<:Number}, basis, N::Real, L::Int) =
     polarization_moment(psi, basis, N, L, 4)
 
 
@@ -56,7 +56,7 @@ function polarization_correlation_matrix(psi::AbstractVector{<:Number}, basis, L
 end
 
 
-function transverse_polarization(psi::AbstractVector{<:Number}, basis, N::Int, L::Int)
+function transverse_polarization(psi::AbstractVector{<:Number}, basis, N::Real, L::Int)
     index = Dict(s => i for (i, s) in enumerate(basis))
     total = zero(eltype(psi))
     @inbounds for (alpha, state) in enumerate(basis)
@@ -74,8 +74,6 @@ function transverse_polarization(psi::AbstractVector{<:Number}, basis, N::Int, L
     return real(total) / N
 end
 
-
-energy_per_particle(H::MPO, psi::MPS, N::Integer) = real(inner(psi', H, psi)) / N
 
 function polarization(psi::MPS, p::RabiParams)
     n = expect(psi, "N")
@@ -205,3 +203,25 @@ function transverse_polarization(psi::MPS, L::Int)
     n = expect(psi, "Sx")
     return 2 * sum(n) / L
 end
+
+particle_number(psi::AbstractVector{<:Number}, basis) =
+    sum(abs2(psi[i]) * sum(basis[i]) for i in eachindex(basis))
+
+particle_number_fluctuations(psi::AbstractVector{<:Number}, basis) =
+    let mean_n = particle_number(psi, basis)
+        mean_n2 = sum(abs2(psi[i]) * sum(basis[i])^2 for i in eachindex(basis))
+        real(sqrt(max(0.0, mean_n2 - mean_n^2)))
+    end
+
+particle_density(psi::AbstractVector{<:Number}, basis, L::Int) =
+    real(particle_number(psi, basis)) / L
+
+particle_number(psi::MPS) = sum(expect(psi, "N"))
+particle_number_fluctuations(psi::MPS) =
+    let n = expect(psi, "N")
+        C = correlation_matrix(psi, "N", "N")
+        mean_n = sum(n)
+        mean_n2 = sum(real.(C))
+        real(sqrt(max(0.0, mean_n2 - mean_n^2)))
+    end
+particle_density(psi::MPS, L::Int) = real(particle_number(psi)) / L

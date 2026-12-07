@@ -6,6 +6,8 @@ using ITensors
 using ITensorMPS
 
 export RabiParams, mathieu_band_edges, build_two_species_basis,
+       build_grand_canonical_basis, build_ed_grand_canonical_hamiltonian,
+       build_mpo_grand_canonical_hamiltonian,
        site_a, site_b, hop_matrix_element, hamiltonian_terms
 
 struct RabiParams
@@ -76,6 +78,16 @@ function build_two_species_basis(N::Int, L::Int; N1::Union{Nothing,Int}=nothing)
     end
     rec(1, N)
     N1 === nothing || filter!(s -> sum(s[1:L]) == N1, basis)
+    return basis
+end
+
+function build_grand_canonical_basis(max_particles::Int, L::Int)
+    max_particles >= 0 || throw(ArgumentError("max_particles must be nonnegative"))
+    L >= 2 || throw(ArgumentError("Need at least L=2 sites."))
+    basis = Vector{NTuple{2L,Int}}()
+    for N in 0:max_particles
+        append!(basis, build_two_species_basis(N, L))
+    end
     return basis
 end
 
@@ -241,6 +253,46 @@ function _add_mpo_term!(os::OpSum, term::HTerm)
         throw(ArgumentError("Unknown Hamiltonian term kind $(kind)"))
     end
     return os
+end
+
+function build_ed_grand_canonical_hamiltonian(
+    p::RabiParams, mu::Real, max_particles::Int,
+)
+    max_particles >= 0 || throw(ArgumentError("max_particles must be nonnegative"))
+    basis = build_grand_canonical_basis(max_particles, p.L)
+    dim = length(basis)
+    index = Dict(s => i for (i, s) in enumerate(basis))
+    terms = hamiltonian_terms(p)
+
+    rows = Int[]; cols = Int[]; vals = Float64[]
+    function add!(r, c, v)
+        push!(rows, r); push!(cols, c); push!(vals, v)
+    end
+
+    L = p.L
+    for (alpha, state) in enumerate(basis)
+        particle_number = sum(state)
+        add!(alpha, alpha, -Float64(mu) * particle_number)
+        for term in terms
+            _apply_ed_term!(add!, term, state, alpha, index, L)
+        end
+    end
+    H = sparse(rows, cols, vals, dim, dim)
+    return H, basis
+end
+
+function build_mpo_grand_canonical_hamiltonian(p::RabiParams, sites, mu::Real)
+    length(sites) == 2p.L ||
+        throw(ArgumentError("Expected 2L = $(2p.L) sites, got $(length(sites))"))
+    os = OpSum()
+    for term in hamiltonian_terms(p)
+        os = _add_mpo_term!(os, term)
+    end
+    for i in 1:p.L
+        os += -Float64(mu), "N", site_a(i)
+        os += -Float64(mu), "N", site_b(i)
+    end
+    return MPO(os, sites)
 end
 
 end # module

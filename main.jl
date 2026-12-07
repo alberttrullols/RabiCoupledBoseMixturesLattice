@@ -8,6 +8,8 @@ const SOLVER = SOLVER_DMRG
 const PARAMETRIZATION = PARAM_LATTICE
 const COUPLING_SOURCE = COUPLING_NATIVE
 const PREFIX = "tfim_dmrg_v6"
+const ENSEMBLE = ENSEMBLE_CANONICAL
+const MU_VALUES = Float64[]
 const PARALLEL_RUNS = true
 const PARALLEL_JOBS = 7  # 0 uses all logical CPUs; positive value sets a limit
 
@@ -18,6 +20,9 @@ const OBSERVABLES = Dict{Symbol, Bool}(
     OBS_P2                       => false,
     OBS_P4                       => false,
     OBS_PX                       => true,
+    OBS_PARTICLE_NUMBER          => false,
+    OBS_PARTICLE_DENSITY         => false,
+    OBS_PARTICLE_NUMBER_FLUCTUATIONS => false,
     OBS_POLARIZATION_CORRELATIONS => false,
     OBS_SPIN_SPIN_CORRELATIONS   => false,
     OBS_SK                       => false,
@@ -59,7 +64,8 @@ V0_values = Float64[]
 kL = Float64(π)
 
 total = generate_folders(;
-    model=MODEL, solver=SOLVER, parametrization=PARAMETRIZATION, coupling_source=COUPLING_SOURCE,
+    model=MODEL, solver=SOLVER, ensemble=ENSEMBLE, mu_values=MU_VALUES,
+    parametrization=PARAM_LATTICE, coupling_source=COUPLING_SOURCE,
     size_pairs, L_values,
     J_values, U_values, U_ab_values, g_values, g12_values,
     Jxy_values, Jz_values, hx_values, hz_values,
